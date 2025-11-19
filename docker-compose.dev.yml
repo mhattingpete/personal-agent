@@ -17,7 +17,9 @@ services:
     volumes:
       - ./backend:/app/backend
       - ./pyproject.toml:/app/pyproject.toml
-      - ${HOME}/.personal-agent:/root/.personal-agent
+      - ${HOME}/Documents:/home/appuser/Documents  # Mount Documents folder for Excel file access
+      - ${HOME}/.personal-agent:/home/appuser/.personal-agent
+      - ${HOME}/.claude:/home/appuser/.claude  # Mount Claude config for CLI authentication (needs write access for debug logs)
     command: uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
     networks:
       - personal-agent-network

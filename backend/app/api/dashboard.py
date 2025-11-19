@@ -1,10 +1,13 @@
 """Dashboard endpoints"""
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Depends
 from pydantic import BaseModel
 from typing import List
 from datetime import datetime
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.outlook import OutlookService
+from app.services.email_classification_service import EmailClassificationService
+from app.database import get_db
 
 router = APIRouter()
 
@@ -20,7 +23,10 @@ class DashboardSummary(BaseModel):
 
 
 @router.get("/summary", response_model=DashboardSummary)
-async def get_dashboard_summary(authorization: str = Header(...)):
+async def get_dashboard_summary(
+    authorization: str = Header(...),
+    db: AsyncSession = Depends(get_db),
+):
     """Get dashboard summary"""
     try:
         # Extract token from Authorization header
@@ -31,7 +37,10 @@ async def get_dashboard_summary(authorization: str = Header(...)):
 
         # Get counts
         events = await outlook.get_todays_events()
-        emails = await outlook.get_emails_requiring_response()
+
+        # Use AI classification service for email count (same as widget)
+        classification_service = EmailClassificationService(outlook, db)
+        emails = await classification_service.get_emails_requiring_response()
 
         # Determine greeting based on time
         hour = datetime.now().hour

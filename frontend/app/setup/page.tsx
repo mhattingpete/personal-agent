@@ -10,25 +10,37 @@ export default function SetupPage() {
   const [clientId, setClientId] = useState("")
   const [clientSecret, setClientSecret] = useState("")
   const [tenantId, setTenantId] = useState("common")
+  const [classificationProvider, setClassificationProvider] = useState("agent_sdk")
+  const [anthropicApiKey, setAnthropicApiKey] = useState("")
+  const [sharePointEnabled, setSharePointEnabled] = useState(false)
+  const [sharePointUrl, setSharePointUrl] = useState("")
+  const [localFilePath, setLocalFilePath] = useState("Innovation Weekly lookahaed.xlsx")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState(false)
   const [checking, setChecking] = useState(true)
 
   useEffect(() => {
-    // Check if already configured
-    fetch(`${API_URL}/api/config/status`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.configured) {
-          // Already configured, redirect to auth
-          router.push("/auth")
-        } else {
-          setChecking(false)
-          // Pre-fill if partially configured
-          if (data.client_id) setClientId(data.client_id)
-          if (data.tenant_id) setTenantId(data.tenant_id)
-        }
+    // Load existing configuration to pre-fill the form
+    Promise.all([
+      fetch(`${API_URL}/api/config/status`).then((res) => res.json()),
+      fetch(`${API_URL}/api/config/classification`).then((res) => res.json()),
+      fetch(`${API_URL}/api/config/sharepoint`).then((res) => res.json()),
+    ])
+      .then(([oauthData, classificationData, sharepointData]) => {
+        setChecking(false)
+
+        // Pre-fill OAuth settings if they exist
+        if (oauthData.client_id) setClientId(oauthData.client_id)
+        if (oauthData.tenant_id) setTenantId(oauthData.tenant_id)
+
+        // Pre-fill classification settings if they exist
+        if (classificationData.provider) setClassificationProvider(classificationData.provider)
+
+        // Pre-fill SharePoint settings if they exist
+        if (sharepointData.enabled) setSharePointEnabled(sharepointData.enabled)
+        if (sharepointData.sharepoint_url) setSharePointUrl(sharepointData.sharepoint_url)
+        if (sharepointData.local_file_path) setLocalFilePath(sharepointData.local_file_path)
       })
       .catch(() => {
         setChecking(false)
@@ -42,20 +54,56 @@ export default function SetupPage() {
     setSuccess(false)
 
     try {
-      const response = await fetch(`${API_URL}/api/config/save`, {
+      // Save OAuth config (only if credentials are provided)
+      if (clientId && clientSecret) {
+        const oauthResponse = await fetch(`${API_URL}/api/config/save`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            client_id: clientId,
+            client_secret: clientSecret,
+            tenant_id: tenantId,
+          }),
+        })
+
+        if (!oauthResponse.ok) {
+          throw new Error("Failed to save OAuth configuration")
+        }
+      }
+
+      // Save classification config (always save provider selection)
+      const classificationResponse = await fetch(`${API_URL}/api/config/classification`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          client_id: clientId,
-          client_secret: clientSecret,
-          tenant_id: tenantId,
+          provider: classificationProvider,
+          anthropic_api_key: anthropicApiKey || "",
         }),
       })
 
-      if (!response.ok) {
-        throw new Error("Failed to save configuration")
+      if (!classificationResponse.ok) {
+        throw new Error("Failed to save classification configuration")
+      }
+
+      // Save SharePoint config
+      const sharepointResponse = await fetch(`${API_URL}/api/config/sharepoint`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          enabled: sharePointEnabled,
+          sharepoint_url: sharePointUrl || null,
+          local_file_path: localFilePath || null,
+        }),
+      })
+
+      if (!sharepointResponse.ok) {
+        throw new Error("Failed to save SharePoint configuration")
       }
 
       setSuccess(true)
@@ -114,21 +162,20 @@ export default function SetupPage() {
               <li>Copy the Application (client) ID and Directory (tenant) ID</li>
               <li>Go to &quot;Certificates & secrets&quot; → Create new client secret</li>
               <li>Copy the secret value (only shown once!)</li>
-              <li>Set API permissions: Mail.Read, Calendars.Read, User.Read</li>
+              <li>Set API permissions: Mail.Read, Calendars.Read, User.Read, <strong>Files.Read</strong> (for SharePoint)</li>
             </ol>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="clientId" className="block text-sm font-medium text-gray-300 mb-1">
-                Application (client) ID *
+                Application (client) ID {!clientId && "(Optional - leave blank to only update classification)"}
               </label>
               <input
                 type="text"
                 id="clientId"
                 value={clientId}
                 onChange={(e) => setClientId(e.target.value)}
-                required
                 className="w-full px-4 py-2 bg-dark-elevated border border-gray-700 rounded-lg focus:outline-none focus:border-neon-cyan text-white"
                 placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
               />
@@ -136,14 +183,13 @@ export default function SetupPage() {
 
             <div>
               <label htmlFor="clientSecret" className="block text-sm font-medium text-gray-300 mb-1">
-                Client Secret *
+                Client Secret {!clientSecret && "(Optional - leave blank to only update classification)"}
               </label>
               <input
                 type="password"
                 id="clientSecret"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
-                required
                 className="w-full px-4 py-2 bg-dark-elevated border border-gray-700 rounded-lg focus:outline-none focus:border-neon-cyan text-white"
                 placeholder="Enter your client secret"
               />
@@ -164,6 +210,171 @@ export default function SetupPage() {
               <p className="text-xs text-gray-500 mt-1">
                 Use &quot;common&quot; for personal Microsoft accounts, or your specific tenant ID for organization accounts
               </p>
+            </div>
+
+            {/* AI Email Classification Section */}
+            <div className="border-t border-gray-700 pt-6">
+              <h3 className="text-lg font-semibold text-neon-cyan mb-2">
+                🤖 AI Email Classification
+              </h3>
+              <p className="text-sm text-gray-400 mb-4">
+                Use Claude AI to intelligently classify which emails require your response.
+                Agent SDK uses your Claude Code subscription (no API key needed).
+              </p>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-300 mb-2">
+                    Classification Provider
+                  </label>
+                  <div className="space-y-2">
+                    <label className="flex items-start p-3 bg-dark-elevated border border-gray-700 rounded-lg cursor-pointer hover:border-neon-cyan transition">
+                      <input
+                        type="radio"
+                        name="provider"
+                        value="agent_sdk"
+                        checked={classificationProvider === "agent_sdk"}
+                        onChange={(e) => setClassificationProvider(e.target.value)}
+                        className="mt-1 mr-3"
+                      />
+                      <div>
+                        <div className="font-medium text-white">Agent SDK ⭐ Recommended</div>
+                        <div className="text-xs text-gray-400">
+                          Uses your Claude Code subscription - no API key needed. Fast classification with Claude 4.5 Haiku.
+                        </div>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start p-3 bg-dark-elevated border border-gray-700 rounded-lg cursor-pointer hover:border-neon-cyan transition">
+                      <input
+                        type="radio"
+                        name="provider"
+                        value="api"
+                        checked={classificationProvider === "api"}
+                        onChange={(e) => setClassificationProvider(e.target.value)}
+                        className="mt-1 mr-3"
+                      />
+                      <div>
+                        <div className="font-medium text-white">Direct API</div>
+                        <div className="text-xs text-gray-400">
+                          Standard Claude Messages API with structured outputs
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="anthropicApiKey" className="block text-sm font-medium text-gray-300 mb-1">
+                    Anthropic API Key {classificationProvider === "agent_sdk" && "(Not needed for Agent SDK)"}
+                  </label>
+                  <input
+                    type="password"
+                    id="anthropicApiKey"
+                    value={anthropicApiKey}
+                    onChange={(e) => setAnthropicApiKey(e.target.value)}
+                    className="w-full px-4 py-2 bg-dark-elevated border border-gray-700 rounded-lg focus:outline-none focus:border-neon-cyan text-white"
+                    placeholder={classificationProvider === "agent_sdk" ? "Not required for Agent SDK" : "sk-ant-api03-..."}
+                    disabled={classificationProvider === "agent_sdk"}
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    {classificationProvider === "agent_sdk"
+                      ? "Agent SDK uses your Claude Code subscription - no API key required."
+                      : <>Get your API key from{" "}
+                        <a
+                          href="https://console.anthropic.com/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-neon-cyan hover:underline"
+                        >
+                          console.anthropic.com
+                        </a>
+                      </>
+                    }
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Time Entry Suggestions (SharePoint) Section */}
+            <div className="border-t border-gray-700 pt-6">
+              <h3 className="text-lg font-semibold text-neon-cyan mb-2">
+                ⏰ Time Entry Suggestions
+              </h3>
+              <p className="text-sm text-gray-400 mb-4">
+                Auto-suggest time entries based on calendar events and weekly Excel plan.
+                Subtracts meeting time from your daily allocation (7.4h).
+              </p>
+
+              <div className="space-y-4">
+                <label className="flex items-center p-3 bg-dark-elevated border border-gray-700 rounded-lg cursor-pointer hover:border-neon-cyan transition">
+                  <input
+                    type="checkbox"
+                    checked={sharePointEnabled}
+                    onChange={(e) => setSharePointEnabled(e.target.checked)}
+                    className="mr-3"
+                  />
+                  <div>
+                    <div className="font-medium text-white">Enable Time Entry Suggestions</div>
+                    <div className="text-xs text-gray-400">
+                      Show suggested time entries on dashboard based on your weekly plan
+                    </div>
+                  </div>
+                </label>
+
+                {sharePointEnabled && (
+                  <div className="space-y-4 pl-4 border-l-2 border-neon-cyan/30">
+                    <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 text-xs text-yellow-200">
+                      <p className="font-semibold mb-1">⚠️ SharePoint Requires Files.Read Scope</p>
+                      <p>Make sure you added <strong>Files.Read</strong> permission in Azure (step 8 above) before using SharePoint URLs.</p>
+                    </div>
+
+                    <div>
+                      <label htmlFor="sharepointUrl" className="block text-sm font-medium text-gray-300 mb-1">
+                        SharePoint File URL (Optional for production)
+                      </label>
+                      <input
+                        type="text"
+                        id="sharepointUrl"
+                        value={sharePointUrl}
+                        onChange={(e) => setSharePointUrl(e.target.value)}
+                        className="w-full px-4 py-2 bg-dark-elevated border border-gray-700 rounded-lg focus:outline-none focus:border-neon-cyan text-white text-sm"
+                        placeholder="https://yourcompany.sharepoint.com/..."
+                      />
+                      <p className="text-xs text-gray-500 mt-1">
+                        Full SharePoint URL to your weekly lookahead Excel file
+                      </p>
+                    </div>
+
+                    <div>
+                      <label htmlFor="localFilePath" className="block text-sm font-medium text-gray-300 mb-1">
+                        Local File Path (For testing)
+                      </label>
+                      <input
+                        type="text"
+                        id="localFilePath"
+                        value={localFilePath}
+                        onChange={(e) => setLocalFilePath(e.target.value)}
+                        className="w-full px-4 py-2 bg-dark-elevated border border-gray-700 rounded-lg focus:outline-none focus:border-neon-cyan text-white text-sm"
+                        placeholder="Innovation Weekly lookahaed.xlsx"
+                      />
+                      <p className="text-xs text-gray-500 mt-1">
+                        Path to local Excel file for testing (relative to project root)
+                      </p>
+                    </div>
+
+                    <div className="bg-neon-purple/10 border border-neon-purple/30 rounded-lg p-3 text-xs text-gray-300">
+                      <p className="font-semibold text-neon-purple mb-1">💡 How it works:</p>
+                      <ul className="list-disc list-inside space-y-1">
+                        <li>Starts with 7.4h workday allocation</li>
+                        <li>Subtracts meeting time (excluding stand-ups and meetings ≤15min)</li>
+                        <li>Distributes remaining time based on your Excel project allocations</li>
+                        <li>Caches suggestions for 7 days for performance</li>
+                      </ul>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             {error && (

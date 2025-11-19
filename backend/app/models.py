@@ -28,3 +28,5 @@ class Email(BaseModel):
     is_read: bool
     has_attachments: bool
     importance: str
+    body: Optional[str] = None  # Full email body (HTML or text)
+    ai_classification: Optional[dict] = None  # AI classification metadata

@@ -64,3 +64,6 @@ frontend/.env.*.local
 
 # Lock files
 uv.lock
+
+# Excel
+*.xlsx

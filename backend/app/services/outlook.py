@@ -19,11 +19,13 @@ class OutlookService:
 
     async def get_todays_events(self) -> List[CalendarEvent]:
         """Get today's calendar events"""
-        today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        # Use UTC timezone for reliable Graph API queries
+        today_start = datetime.now(ZoneInfo("UTC")).replace(hour=0, minute=0, second=0, microsecond=0)
         today_end = today_start + timedelta(days=1)
 
+        # Format as ISO 8601 with 'Z' suffix for UTC (Graph API preferred format)
         params = {
-            "$filter": f"start/dateTime ge '{today_start.isoformat()}' and start/dateTime lt '{today_end.isoformat()}'",
+            "$filter": f"start/dateTime ge '{today_start.strftime('%Y-%m-%dT%H:%M:%SZ')}' and start/dateTime lt '{today_end.strftime('%Y-%m-%dT%H:%M:%SZ')}'",
             "$orderby": "start/dateTime",
             "$select": "id,subject,start,end,location,organizer,isOnlineMeeting",
         }
@@ -71,11 +73,13 @@ class OutlookService:
 
     async def get_upcoming_events(self, days: int = 7) -> List[CalendarEvent]:
         """Get upcoming calendar events"""
-        now = datetime.now()
+        # Use UTC timezone for reliable Graph API queries
+        now = datetime.now(ZoneInfo("UTC"))
         future = now + timedelta(days=days)
 
+        # Format as ISO 8601 with 'Z' suffix for UTC (Graph API preferred format)
         params = {
-            "$filter": f"start/dateTime ge '{now.isoformat()}' and start/dateTime lt '{future.isoformat()}'",
+            "$filter": f"start/dateTime ge '{now.strftime('%Y-%m-%dT%H:%M:%SZ')}' and start/dateTime lt '{future.strftime('%Y-%m-%dT%H:%M:%SZ')}'",
             "$orderby": "start/dateTime",
             "$select": "id,subject,start,end,location,organizer,isOnlineMeeting",
             "$top": 50,
@@ -205,3 +209,87 @@ class OutlookService:
                 )
 
             return emails
+
+    async def get_email_with_body(self, email_id: str) -> dict:
+        """
+        Get single email with full body content.
+
+        Args:
+            email_id: Microsoft Graph email ID
+
+        Returns:
+            Email data dictionary with full body content
+        """
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{self.base_url}/me/messages/{email_id}",
+                headers=self.headers,
+                params={
+                    "$select": "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,bodyPreview,isRead,hasAttachments,importance"
+                },
+            )
+            response.raise_for_status()
+            return response.json()
+
+    async def batch_get_emails_with_body(self, email_ids: list[str]) -> dict[str, dict]:
+        """
+        Get multiple emails with full body content efficiently.
+
+        Args:
+            email_ids: List of Microsoft Graph email IDs
+
+        Returns:
+            Dictionary mapping email_id to email data
+        """
+        if not email_ids:
+            return {}
+
+        # Microsoft Graph supports batch requests, but for simplicity
+        # we'll fetch individually (could optimize with $batch endpoint)
+        results = {}
+        async with httpx.AsyncClient() as client:
+            for email_id in email_ids:
+                try:
+                    response = await client.get(
+                        f"{self.base_url}/me/messages/{email_id}",
+                        headers=self.headers,
+                        params={
+                            "$select": "id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,bodyPreview,isRead,hasAttachments,importance"
+                        },
+                    )
+                    response.raise_for_status()
+                    results[email_id] = response.json()
+                except Exception as e:
+                    # Skip emails that fail to fetch
+                    print(f"Warning: Failed to fetch email {email_id}: {e}")
+                    continue
+
+        return results
+
+    async def get_user_info(self) -> dict:
+        """
+        Get the current user's information.
+
+        Returns:
+            Dict with keys:
+                - displayName: str
+                - mail: str (email address)
+                - id: str (user ID)
+        """
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{self.base_url}/me",
+                headers=self.headers,
+            )
+            response.raise_for_status()
+            return response.json()
+
+    async def get_user_display_name(self) -> str:
+        """
+        Get the current user's display name.
+
+        Returns:
+            User's display name (e.g., "John Doe")
+        """
+        user_info = await self.get_user_info()
+        return user_info.get("displayName", "")

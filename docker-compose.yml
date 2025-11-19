@@ -17,7 +17,8 @@ services:
     volumes:
       - ./backend:/app/backend
       - ./pyproject.toml:/app/pyproject.toml
-      - ${HOME}/.personal-agent:/root/.personal-agent
+      - ${HOME}/.personal-agent:/home/appuser/.personal-agent
+      - ${HOME}/.claude:/home/appuser/.claude  # Mount Claude config for CLI authentication (needs write access for debug logs)
     networks:
       - personal-agent-network
     restart: unless-stopped

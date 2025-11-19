@@ -27,8 +27,18 @@ async def list_plugins():
 
 
 @router.get("/{plugin_name}/data", response_model=Dict[str, Any])
-async def get_plugin_data(plugin_name: str, authorization: str = Header(...)):
-    """Get data from a specific plugin"""
+async def get_plugin_data(
+    plugin_name: str,
+    authorization: str = Header(...),
+    force_refresh: bool = False
+):
+    """Get data from a specific plugin
+
+    Args:
+        plugin_name: Name of the plugin
+        authorization: Bearer token
+        force_refresh: If True, bypass cache and fetch fresh data
+    """
     try:
         # Extract token from Authorization header
         token = authorization.replace("Bearer ", "")
@@ -38,8 +48,17 @@ async def get_plugin_data(plugin_name: str, authorization: str = Header(...)):
         if not plugin:
             raise HTTPException(status_code=404, detail=f"Plugin '{plugin_name}' not found")
 
-        # Get plugin data
-        data = await plugin.get_widget_data(token)
+        # Get plugin data (pass force_refresh if supported)
+        if hasattr(plugin, 'get_widget_data_with_options'):
+            data = await plugin.get_widget_data_with_options(token, force_refresh=force_refresh)
+        else:
+            # For backwards compatibility, try to pass force_refresh to get_widget_data
+            import inspect
+            sig = inspect.signature(plugin.get_widget_data)
+            if 'force_refresh' in sig.parameters:
+                data = await plugin.get_widget_data(token, force_refresh=force_refresh)
+            else:
+                data = await plugin.get_widget_data(token)
         return data
     except HTTPException:
         raise

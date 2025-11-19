@@ -9,6 +9,7 @@ import DashboardHeader from "@/components/dashboard/DashboardHeader"
 import SummaryCard from "@/components/dashboard/SummaryCard"
 import CalendarWidget from "@/components/dashboard/CalendarWidget"
 import EmailsWidget from "@/components/dashboard/EmailsWidget"
+import TimeEntryWidget from "@/components/dashboard/TimeEntryWidget"
 
 interface DashboardData {
   summary: {
@@ -20,6 +21,7 @@ interface DashboardData {
   } | null
   events: any[]
   emails: any[]
+  timeEntries: any | null
 }
 
 export default function DashboardPage() {
@@ -29,6 +31,7 @@ export default function DashboardPage() {
     summary: null,
     events: [],
     emails: [],
+    timeEntries: null,
   })
 
   useEffect(() => {
@@ -48,17 +51,25 @@ export default function DashboardPage() {
 
   const loadDashboardData = async () => {
     try {
-      const [summary, events, emails] = await Promise.all([
+      const [summary, events, emails, timeEntries] = await Promise.all([
         apiClient.getDashboardSummary(),
         apiClient.getTodaysEvents(),
         apiClient.getEmailsRequiringResponse(),
+        apiClient.getPluginData("time-entry-suggestions").catch(() => null),
       ])
 
-      setData({ summary, events, emails })
+      setData({ summary, events, emails, timeEntries })
     } catch (error) {
       console.error("Failed to load dashboard data:", error)
-      // If authentication fails, redirect to login
-      if (error instanceof Error && error.message.includes("401")) {
+      // If authentication fails, clear tokens and redirect to login
+      if (error instanceof Error &&
+          (error.message.includes("Authentication") ||
+           error.message.includes("401") ||
+           error.message.includes("Unauthorized"))) {
+        // Clear tokens
+        localStorage.removeItem("outlook_access_token")
+        localStorage.removeItem("outlook_refresh_token")
+        // Redirect to auth
         router.push("/auth")
       }
     } finally {
@@ -93,7 +104,23 @@ export default function DashboardPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <CalendarWidget events={data.events} />
-          <EmailsWidget emails={data.emails} />
+          <EmailsWidget
+            emails={data.emails}
+            onRefresh={async () => {
+              const emails = await apiClient.getEmailsRequiringResponse()
+              setData(prev => ({ ...prev, emails }))
+            }}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-6">
+          <TimeEntryWidget
+            data={data.timeEntries}
+            onRefresh={async () => {
+              const timeEntries = await apiClient.getPluginData("time-entry-suggestions", true).catch(() => null)
+              setData(prev => ({ ...prev, timeEntries }))
+            }}
+          />
         </div>
       </div>
     </div>

@@ -15,24 +15,34 @@ export default function AuthPage() {
   const [checkingConfig, setCheckingConfig] = useState(true)
 
   useEffect(() => {
-    // Check if already authenticated
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem("outlook_access_token")
-      if (token) {
-        router.push("/dashboard")
-        return
-      }
-    }
-
     // Check if OAuth is configured
     const checkConfig = async () => {
       try {
-        const response = await fetch("http://localhost:8000/api/config/oauth")
+        const response = await fetch("http://localhost:8000/api/config/status")
         if (response.ok) {
           const data = await response.json()
           if (!data.configured) {
             // Redirect to setup page
             router.push("/setup")
+            return
+          }
+        }
+
+        // Only check for existing token after we know config is set up
+        if (typeof window !== "undefined") {
+          const token = localStorage.getItem("outlook_access_token")
+          if (token) {
+            // Validate token by making a test request
+            try {
+              apiClient.setAccessToken(token)
+              await apiClient.getDashboardSummary()
+              // Token is valid, redirect to dashboard
+              router.push("/dashboard")
+            } catch (err) {
+              // Token is invalid, clear it and stay on auth page
+              localStorage.removeItem("outlook_access_token")
+              localStorage.removeItem("outlook_refresh_token")
+            }
           }
         }
       } catch (err) {

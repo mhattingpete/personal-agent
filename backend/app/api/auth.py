@@ -37,6 +37,7 @@ async def get_login_url():
             "https://graph.microsoft.com/Mail.Read",
             "https://graph.microsoft.com/Calendars.Read",
             "https://graph.microsoft.com/User.Read",
+            # "https://graph.microsoft.com/Files.Read",  # Commented out - requires admin consent
         ],
         redirect_uri=settings.microsoft_redirect_uri,
     )
@@ -61,6 +62,7 @@ async def auth_callback(auth_request: AuthRequest):
                 "https://graph.microsoft.com/Mail.Read",
                 "https://graph.microsoft.com/Calendars.Read",
                 "https://graph.microsoft.com/User.Read",
+                # "https://graph.microsoft.com/Files.Read",  # Commented out - requires admin consent
             ],
             redirect_uri=settings.microsoft_redirect_uri,
         )
